@@ -5,18 +5,134 @@ on:
   pull_request:
     branches: [ main ]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions: {}
+
 jobs:
-  build-and-test:
+  test:
     name: Build and test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       TUNIT_DISABLE_HTML_REPORTER: true
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v5
-      - name: Build solution
-        run: dotnet build -c Release
-      - name: Run tests
-        run: dotnet test -c Release
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore --locked-mode
+      - name: Build
+        run: dotnet build -c Release --no-restore
+      - name: Test
+        run: dotnet test -c Release --no-build
+
+  trivy:
+    name: Trivy scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Trivy's --output and --exit-code are set together so the report is written even when the job fails.
+      - name: Scan repository
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: MEDIUM,HIGH,CRITICAL
+          format: table
+          output: ${{ runner.temp }}/trivy-report.txt
+          exit-code: '1'
+      - name: Publish report to job summary
+        if: always()
+        env:
+          REPORT: ${{ runner.temp }}/trivy-report.txt
+        run: |
+          {
+            echo "## Trivy"
+            echo '```text'
+            if [ -s "$REPORT" ]; then cat "$REPORT"; else echo "No findings."; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release-please:
+    name: Release Please
+    needs: [test, trivy]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WORKFLOW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WORKFLOW_APP_PRIVATE_KEY }}
+      - name: Release Please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: .release-please/release-please-config.json
+          manifest-file: .release-please/.release-please-manifest.json
+
+  prerelease:
+    name: Prerelease package
+    needs: release-please
+    if: needs.release-please.outputs.release_created != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Compute version
+        id: version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          # The release PR branch holds the version release-please will publish next.
+          if git fetch --depth=1 origin release-please--branches--main 2>/dev/null; then
+            next=$(git show FETCH_HEAD:.release-please/.release-please-manifest.json | jq -r '.["."]')
+          else
+            current=$(jq -r '.["."]' .release-please/.release-please-manifest.json)
+            IFS=. read -r major minor patch <<< "$current"
+            next="$major.$minor.$((patch + 1))"
+          fi
+          echo "version=${next}-ci.${RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+      - name: Restore
+        run: dotnet restore --locked-mode
+      - name: Pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: dotnet pack src/Zanuraki.Mcp.LinkWatcher -c Release --no-restore -p:Version=${VERSION} -o ./nupkg
+      - name: Push to GitHub Packages
+        env:
+          OWNER: ${{ github.repository_owner }}
+          NUGET_API_KEY: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          dotnet nuget push ./nupkg/*.nupkg
+          --source "https://nuget.pkg.github.com/${OWNER}/index.json"
+          --api-key "${NUGET_API_KEY}"
+      - name: Write summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: echo "Published Zanuraki.Mcp.LinkWatcher ${VERSION} to GitHub Packages." >> "$GITHUB_STEP_SUMMARY"

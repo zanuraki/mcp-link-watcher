@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG_NAME: ${{ github.event.release.tag_name }}
+      OWNER: ${{ github.repository_owner }}
+      NUGET_API_KEY: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore --locked-mode
+      - name: Pack
+        run: |
+          version="${TAG_NAME#v}"
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          dotnet pack src/Zanuraki.Mcp.LinkWatcher -c Release --no-restore -p:Version="${version}" -o ./nupkg
+      - name: Push to GitHub Packages
+        run: >-
+          dotnet nuget push ./nupkg/*.nupkg
+          --source "https://nuget.pkg.github.com/${OWNER}/index.json"
+          --api-key "${NUGET_API_KEY}"
+      - name: Write summary
+        run: echo "Published Zanuraki.Mcp.LinkWatcher ${VERSION} to GitHub Packages." >> "$GITHUB_STEP_SUMMARY"
