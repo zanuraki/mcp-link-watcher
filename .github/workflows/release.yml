@@ -39,4 +39,20 @@ jobs:
           --source "https://nuget.pkg.github.com/${OWNER}/index.json"
           --api-key "${NUGET_API_KEY}"
       - name: Write summary
-        run: echo "Published Zanuraki.Mcp.LinkWatcher ${VERSION} to GitHub Packages." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          source="https://nuget.pkg.github.com/${OWNER}/index.json"
+          {
+            echo "## Published Zanuraki.Mcp.LinkWatcher ${VERSION}"
+            echo ""
+            echo "### Install"
+            echo ""
+            echo '```sh'
+            echo "dotnet tool install --global Zanuraki.Mcp.LinkWatcher --version ${VERSION} --add-source ${source}"
+            echo '```'
+            echo ""
+            echo "### Update"
+            echo ""
+            echo '```sh'
+            echo "dotnet tool update --global Zanuraki.Mcp.LinkWatcher --version ${VERSION} --add-source ${source}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
