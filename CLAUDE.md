@@ -24,9 +24,20 @@ The server runs via stdio transport and is distributed as a .NET global tool (`l
 
 - **Build**: `dotnet build` (from the repo root)
 - **Test**: `dotnet test` (from the repo root)
-- **Pack**: `dotnet pack src/Zanuraki.Mcp.LinkWatcher -o ./nupkg`
-- **Install globally**: `dotnet tool install --global Zanuraki.Mcp.LinkWatcher --add-source ./nupkg`
-- **Update globally**: `dotnet tool update --global Zanuraki.Mcp.LinkWatcher --add-source ./nupkg`
+- **Install / update globally** (from the `zanuraki` GitHub Packages feed; one-time source setup in README.md):
+  `dotnet tool install --global Zanuraki.Mcp.LinkWatcher`, `dotnet tool update --global Zanuraki.Mcp.LinkWatcher`
+- **Local build of unreleased changes**: `dotnet pack src/Zanuraki.Mcp.LinkWatcher -o ./nupkg -p:Version=<x.y.z-local.n>`
+  (above the installed version), then `dotnet tool update --global Zanuraki.Mcp.LinkWatcher --add-source ./nupkg --version <x.y.z-local.n>`
+
+## Releases
+
+Versioning is automated; never edit `VersionPrefix` in the csproj or the manifest by hand.
+`.github/workflows/ci.yml` runs tests and a Trivy scan on every push; on `main`, release-please
+(config in `.release-please/`) then maintains a release PR from Conventional Commits and a
+`<next>-ci.<run>` prerelease is pushed to the feed. Merging the release PR creates the GitHub
+release, and `.github/workflows/release.yml` publishes that version. To force a version, push a
+commit to `main` with a `Release-As: x.y.z` footer (an empty commit is fine). Every action is pinned to a commit SHA, and third-party
+actions must be on the org allowlist in `zanuraki/terraform-github` (`org/main.tf`).
 
 ## CLI subcommand tree
 

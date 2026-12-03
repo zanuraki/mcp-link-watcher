@@ -10,9 +10,32 @@ by the AI agent, which reports back through the MCP tools.
 
 ## Install
 
+Releases are published to the `zanuraki` GitHub Packages NuGet feed. The feed needs
+authentication even for public packages, so add it once with a classic personal access token
+that has the `read:packages` scope:
+
 ```bash
-dotnet pack src/Zanuraki.Mcp.LinkWatcher -o ./nupkg
-dotnet tool install --global Zanuraki.Mcp.LinkWatcher --add-source ./nupkg
+dotnet nuget add source https://nuget.pkg.github.com/zanuraki/index.json \
+  --name zanuraki --username <github-username> \
+  --password <token> --store-password-in-clear-text
+```
+
+`--store-password-in-clear-text` is required on Linux and macOS. Then:
+
+```bash
+dotnet tool install --global Zanuraki.Mcp.LinkWatcher
+dotnet tool update --global Zanuraki.Mcp.LinkWatcher
+```
+
+Each push to `main` also publishes a prerelease (`<next-version>-ci.<run>`); install one with
+`--prerelease` or `--version <version>`.
+
+To try local changes, pack them under a prerelease version above the installed one and install from
+the folder:
+
+```bash
+dotnet pack src/Zanuraki.Mcp.LinkWatcher -o ./nupkg -p:Version=0.1.1-local.1
+dotnet tool update --global Zanuraki.Mcp.LinkWatcher --add-source ./nupkg --version 0.1.1-local.1
 ```
 
 ## Configure
